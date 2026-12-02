@@ -23,6 +23,9 @@ namespace RenderTransforms
 
     // Projection Matrices
     Matrix4 MakePerspective(float fovAngle, float aspectRatio, float near, float far);
+
+    // Off-center perspective (e.g. per-eye VR). Arguments are tangents of the angles from view forward to each frustum edge (left/down negative).
+    Matrix4 MakePerspective(float tanLeft, float tanRight, float tanDown, float tanUp, float near, float far);
     Matrix4 MakeOrthographic(float left, float right, float bottom, float top, float near, float far);
     Matrix4 MakeOrthoBottomLeft(float width, float height);
 

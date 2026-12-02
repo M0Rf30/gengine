@@ -44,6 +44,11 @@ class PersistState;
     #define PREFS_MIPMAPS "Mip Mapping"
     #define PREFS_TRILINEAR_FILTERING "Trilinear Filtering"
 
+// Virtual Reality Preferences
+#define PREFS_VR "VR"
+    #define PREF_VR_ENABLED "Enabled"
+    #define PREF_VR_WORLD_UNITS_PER_METER "World Units Per Meter"
+
 #define PREFS_UI "UI"
     #define PREFS_USE_ORIGINAL_UI_SCALING_LOGIC "Use Original UI Scaling Logic"
     #define PREFS_SCALE_UI_AT_HIGH_RESOLUTIONS "Scale UIs at High Resolutions"

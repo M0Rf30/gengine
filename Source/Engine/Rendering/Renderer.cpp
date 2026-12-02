@@ -24,6 +24,7 @@
 #include "Texture.h"
 #include "UICanvas.h"
 #include "UIWidget.h"
+#include "XR.h"
 
 #include "OpenGL/GAPI_OpenGL.h"
 
@@ -195,6 +196,9 @@ bool Renderer::Initialize()
         uiQuadSubmesh->SetRenderMode(RenderMode::Triangles);
     }
 
+    // Start VR output, if enabled and a headset is available. The game works normally either way.
+    XR::Init();
+
     // Do a single render here to make sure the window is cleared/empty.
     // Because this is so early in the engine init process, this will basically just set clear color and present.
     Render();
@@ -209,6 +213,7 @@ bool Renderer::Initialize()
 
 void Renderer::Shutdown()
 {
+    XR::Shutdown();
     if(GAPI::Get() != nullptr)
     {
         GAPI::Get()->Shutdown();
@@ -246,6 +251,99 @@ void Renderer::Render()
         }
         PROFILER_END_SAMPLE();
 
+        RenderWorld(viewMatrix, mCamera->GetLookAtMatrixNoTranslate(), projectionMatrix);
+    }
+
+    PROFILER_BEGIN_SAMPLE("Render UI");
+    {
+        // UI RENDERING (TRANSLUCENT)
+        GAPI::Get()->SetBlendEnabled(true);       // enable blending
+        GAPI::Get()->SetDepthWriteEnabled(false); // don't write to depth buffer
+        GAPI::Get()->SetDepthTestEnabled(false);  // no depth test b/c UI draws over everything
+
+        // UI uses proper alpha blending.
+        GAPI::Get()->SetBlendMode(GAPI::BlendMode::AlphaBlend);
+
+        // UI uses a view/proj setup for now - world space for UI maps to pixel size of screen.
+        // Bottom-left corner of screen is origin, +x is right, +y is up.
+        Material::SetViewMatrix(Matrix4::Identity);
+        Material::SetProjMatrix(RenderTransforms::MakeOrthoBottomLeft(static_cast<float>(Window::GetWidth()), static_cast<float>(Window::GetHeight())));
+
+        // Render UI elements.
+        // Any renderable UI element is contained within a Canvas.
+        UICanvas::RenderCanvases();
+    }
+    PROFILER_END_SAMPLE();
+
+    PROFILER_BEGIN_SAMPLE("Render Debug");
+    {
+        // OPAQUE DEBUG RENDERING
+        // Switch back to opaque rendering for debug rendering.
+        // Debug rendering happens after all else, so any previous function can ask for debug draws successfully.
+        GAPI::Get()->SetBlendEnabled(false); // do opaque rendering
+
+        // If depth test is enabled, debug visualizations will be obscured by geometry.
+        // This is sometimes helpful, sometimes not...so toggle it on/off as needed.
+        GAPI::Get()->SetDepthTestEnabled(!Debug::GetFlag("DrawDebugShapesOverGeometry"));
+
+        // Gotta reset view/proj again...
+        if(mCamera != nullptr)
+        {
+            Material::SetViewMatrix(viewMatrix);
+            Material::SetProjMatrix(projectionMatrix);
+        }
+
+        #if defined(_DEBUG)
+        // Render an axis at the world origin.
+        Debug::DrawAxes(Vector3::Zero);
+        #endif
+
+        // Render debug elements.
+        // Any debug commands from earlier are queued internally, and only drawn when this is called!
+        Debug::Render();
+    }
+    PROFILER_END_SAMPLE();
+
+    // If a VR headset is in use, render the world again for each eye.
+    if(mCamera != nullptr && XR::Active())
+    {
+        PROFILER_BEGIN_SAMPLE("Render XR");
+        RenderXR();
+        PROFILER_END_SAMPLE();
+    }
+}
+
+void Renderer::RenderXR()
+{
+    // Head tracking is applied on top of the game camera. Only use the camera's heading:
+    // combining the game camera's pitch/roll with the player's own head pitch/roll tilts the horizon, which is uncomfortable.
+    Vector3 cameraPosition = mCamera->GetOwner()->GetPosition();
+    Vector3 cameraForward = mCamera->GetOwner()->GetForward();
+    cameraForward.y = 0.0f;
+    if(cameraForward.GetLengthSq() < 0.0001f)
+    {
+        cameraForward = Vector3::UnitZ;
+    }
+    cameraForward.Normalize();
+    Matrix4 cameraView = RenderTransforms::MakeLookAt(cameraPosition, cameraPosition + cameraForward, Vector3::UnitY);
+
+    XR::RenderFrame(mCamera->GetNearClipPlaneDistance(), mCamera->GetFarClipPlaneDistance(), [this, &cameraView](const Matrix4& eyeToCamera, const Matrix4& projection) {
+        GAPI::Get()->SetBlendEnabled(false);
+        GAPI::Get()->SetDepthWriteEnabled(true);
+        GAPI::Get()->SetDepthTestEnabled(true);
+
+        Matrix4 eyeView = Matrix4::InverseTransform(eyeToCamera) * cameraView;
+        Matrix4 eyeViewNoTranslate = eyeView;
+        eyeViewNoTranslate(0, 3) = 0.0f;
+        eyeViewNoTranslate(1, 3) = 0.0f;
+        eyeViewNoTranslate(2, 3) = 0.0f;
+        RenderWorld(eyeView, eyeViewNoTranslate, projection);
+    });
+}
+
+void Renderer::RenderWorld(const Matrix4& viewMatrix, const Matrix4& viewMatrixNoTranslate, const Matrix4& projectionMatrix)
+{
+    {
         PROFILER_BEGIN_SAMPLE("Render Skybox");
         {
             // SKYBOX RENDERING
@@ -256,7 +354,7 @@ void Renderer::Render()
             {
                 // To get the "infinite distance" skybox effect, we need to use a look-at
                 // matrix that doesn't take the camera's position into account.
-                Material::SetViewMatrix(mCamera->GetLookAtMatrixNoTranslate());
+                Material::SetViewMatrix(viewMatrixNoTranslate);
                 Material::SetProjMatrix(projectionMatrix);
                 mSkybox->Render();
             }
@@ -329,56 +427,6 @@ void Renderer::Render()
         }
         PROFILER_END_SAMPLE();
     }
-
-    PROFILER_BEGIN_SAMPLE("Render UI");
-    {
-        // UI RENDERING (TRANSLUCENT)
-        GAPI::Get()->SetBlendEnabled(true);       // enable blending
-        GAPI::Get()->SetDepthWriteEnabled(false); // don't write to depth buffer
-        GAPI::Get()->SetDepthTestEnabled(false);  // no depth test b/c UI draws over everything
-
-        // UI uses proper alpha blending.
-        GAPI::Get()->SetBlendMode(GAPI::BlendMode::AlphaBlend);
-
-        // UI uses a view/proj setup for now - world space for UI maps to pixel size of screen.
-        // Bottom-left corner of screen is origin, +x is right, +y is up.
-        Material::SetViewMatrix(Matrix4::Identity);
-        Material::SetProjMatrix(RenderTransforms::MakeOrthoBottomLeft(static_cast<float>(Window::GetWidth()), static_cast<float>(Window::GetHeight())));
-
-        // Render UI elements.
-        // Any renderable UI element is contained within a Canvas.
-        UICanvas::RenderCanvases();
-    }
-    PROFILER_END_SAMPLE();
-
-    PROFILER_BEGIN_SAMPLE("Render Debug");
-    {
-        // OPAQUE DEBUG RENDERING
-        // Switch back to opaque rendering for debug rendering.
-        // Debug rendering happens after all else, so any previous function can ask for debug draws successfully.
-        GAPI::Get()->SetBlendEnabled(false); // do opaque rendering
-
-        // If depth test is enabled, debug visualizations will be obscured by geometry.
-        // This is sometimes helpful, sometimes not...so toggle it on/off as needed.
-        GAPI::Get()->SetDepthTestEnabled(!Debug::GetFlag("DrawDebugShapesOverGeometry"));
-
-        // Gotta reset view/proj again...
-        if(mCamera != nullptr)
-        {
-            Material::SetViewMatrix(viewMatrix);
-            Material::SetProjMatrix(projectionMatrix);
-        }
-
-        #if defined(_DEBUG)
-        // Render an axis at the world origin.
-        Debug::DrawAxes(Vector3::Zero);
-        #endif
-
-        // Render debug elements.
-        // Any debug commands from earlier are queued internally, and only drawn when this is called!
-        Debug::Render();
-    }
-    PROFILER_END_SAMPLE();
 }
 
 void Renderer::Present()

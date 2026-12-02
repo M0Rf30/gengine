@@ -314,6 +314,15 @@ else() # Linux
         pthread                                     # pthread
     )
 
+    # Optional VR support, if the OpenXR loader is installed.
+    find_package(OpenXR CONFIG QUIET)
+    find_package(X11 QUIET)
+    if(OpenXR_FOUND AND X11_FOUND)
+        message(STATUS "OpenXR found: VR support enabled.")
+        target_compile_definitions(gk3 PRIVATE GENGINE_XR)
+        target_link_libraries(gk3 OpenXR::openxr_loader X11::X11)
+    endif()
+
     # Copy libraries post-build.
     set(LIB_DEST "${PLAT_BINARY_DIR}")
     set(LIB_FFMPEG_SRC "${LIBS_SRC}/ffmpeg/linux/lib")

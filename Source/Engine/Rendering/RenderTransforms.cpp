@@ -114,6 +114,30 @@ Matrix4 RenderTransforms::MakePerspective(float fovAngle, float aspectRatio, flo
     return m;
 }
 
+Matrix4 RenderTransforms::MakePerspective(float tanLeft, float tanRight, float tanDown, float tanUp, float near, float far)
+{
+    // Same as the symmetric version above, except X/Y are scaled to fit the given edges and then shifted to center them.
+    // With tanLeft == -tanRight and tanDown == -tanUp, this equals the symmetric version.
+    Matrix4 m = Matrix4::Zero;
+    m(0, 0) = 2.0f / (tanRight - tanLeft);
+    m(1, 1) = 2.0f / (tanUp - tanDown);
+
+    #if VIEW_HAND == VIEW_LH
+    m(0, 2) = -(tanRight + tanLeft) / (tanRight - tanLeft);
+    m(1, 2) = -(tanUp + tanDown) / (tanUp - tanDown);
+    m(3, 2) = 1.0f;
+    m(2, 2) = -(far + near) / (far - near);
+    m(2, 3) = (2.0f * near * far) / (far - near);
+    #else
+    m(0, 2) = (tanRight + tanLeft) / (tanRight - tanLeft);
+    m(1, 2) = (tanUp + tanDown) / (tanUp - tanDown);
+    m(3, 2) = -1.0f;
+    m(2, 2) = -(far + near) / (far - near);
+    m(2, 3) = -(2.0f * near * far) / (far - near);
+    #endif
+    return m;
+}
+
 Matrix4 RenderTransforms::MakeOrthographic(float left, float right, float bottom, float top, float near, float far)
 {
     // As with perspective projection, the math can differ somewhat depending on

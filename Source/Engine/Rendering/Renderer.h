@@ -12,6 +12,7 @@
 
 class BSP;
 class Camera;
+class Matrix4;
 class MeshRenderer;
 class Model;
 class Shader;
@@ -52,6 +53,12 @@ public:
     void TakeScreenshotToFile() const;
 
 private:
+    // Renders 3D world geometry (skybox, BSP, meshes) with the given matrices.
+    void RenderWorld(const Matrix4& viewMatrix, const Matrix4& viewMatrixNoTranslate, const Matrix4& projectionMatrix);
+
+    // Renders the world to a VR headset, one view per eye.
+    void RenderXR();
+
     // Our camera in the scene - we currently only support one.
     Camera* mCamera = nullptr;
 
