@@ -7,8 +7,11 @@
 #include "AssetManager.h"
 #include "BSP.h"
 #include "Camera.h"
+#include "Cursor.h"
+#include "CursorManager.h"
 #include "Debug.h"
 #include "GAPI.h"
+#include "InputManager.h"
 #include "Matrix4.h"
 #include "MeshRenderer.h"
 #include "Paths.h"
@@ -305,7 +308,8 @@ void Renderer::Render()
     PROFILER_END_SAMPLE();
 
     // If a VR headset is in use, render the world again for each eye.
-    if(mCamera != nullptr && XR::Active())
+    // NOTE: frames must be submitted even with no camera (e.g. during movies), or the runtime considers the app hung.
+    if(XR::Active())
     {
         PROFILER_BEGIN_SAMPLE("Render XR");
         RenderXR();
@@ -315,6 +319,31 @@ void Renderer::Render()
 
 void Renderer::RenderXR()
 {
+    // The UI panel shows the same UI as the window, plus the cursor (the desktop one is a hardware cursor, so isn't in any render).
+    auto renderPanel = []() {
+        GAPI::Get()->SetBlendEnabled(true);
+        GAPI::Get()->SetDepthWriteEnabled(false);
+        GAPI::Get()->SetDepthTestEnabled(false);
+        GAPI::Get()->SetBlendMode(GAPI::BlendMode::AlphaBlend);
+        Material::UseAlphaTest(false);
+        Material::SetViewMatrix(Matrix4::Identity);
+        Material::SetProjMatrix(RenderTransforms::MakeOrthoBottomLeft(static_cast<float>(Window::GetWidth()), static_cast<float>(Window::GetHeight())));
+        UICanvas::RenderCanvases();
+
+        Cursor* cursor = gCursorManager.GetActiveCursor();
+        if(cursor != nullptr)
+        {
+            cursor->Render(gInputManager.GetMousePosition());
+        }
+    };
+
+    // No 3D scene (e.g. title screen, movies): only the UI panel is shown.
+    if(mCamera == nullptr)
+    {
+        XR::RenderFrame(0.0f, 0.0f, Matrix4::Identity, nullptr, Window::GetWidth(), Window::GetHeight(), renderPanel);
+        return;
+    }
+
     // Head tracking is applied on top of the game camera. Only use the camera's heading:
     // combining the game camera's pitch/roll with the player's own head pitch/roll tilts the horizon, which is uncomfortable.
     Vector3 cameraPosition = mCamera->GetOwner()->GetPosition();
@@ -327,18 +356,19 @@ void Renderer::RenderXR()
     cameraForward.Normalize();
     Matrix4 cameraView = RenderTransforms::MakeLookAt(cameraPosition, cameraPosition + cameraForward, Vector3::UnitY);
 
-    XR::RenderFrame(mCamera->GetNearClipPlaneDistance(), mCamera->GetFarClipPlaneDistance(), [this, &cameraView](const Matrix4& eyeToCamera, const Matrix4& projection) {
+    auto renderView = [this](const Matrix4& viewMatrix, const Matrix4& projectionMatrix) {
         GAPI::Get()->SetBlendEnabled(false);
         GAPI::Get()->SetDepthWriteEnabled(true);
         GAPI::Get()->SetDepthTestEnabled(true);
 
-        Matrix4 eyeView = Matrix4::InverseTransform(eyeToCamera) * cameraView;
-        Matrix4 eyeViewNoTranslate = eyeView;
-        eyeViewNoTranslate(0, 3) = 0.0f;
-        eyeViewNoTranslate(1, 3) = 0.0f;
-        eyeViewNoTranslate(2, 3) = 0.0f;
-        RenderWorld(eyeView, eyeViewNoTranslate, projection);
-    });
+        Matrix4 viewMatrixNoTranslate = viewMatrix;
+        viewMatrixNoTranslate(0, 3) = 0.0f;
+        viewMatrixNoTranslate(1, 3) = 0.0f;
+        viewMatrixNoTranslate(2, 3) = 0.0f;
+        RenderWorld(viewMatrix, viewMatrixNoTranslate, projectionMatrix);
+    };
+    XR::RenderFrame(mCamera->GetNearClipPlaneDistance(), mCamera->GetFarClipPlaneDistance(), cameraView,
+                    renderView, Window::GetWidth(), Window::GetHeight(), renderPanel);
 }
 
 void Renderer::RenderWorld(const Matrix4& viewMatrix, const Matrix4& viewMatrixNoTranslate, const Matrix4& projectionMatrix)

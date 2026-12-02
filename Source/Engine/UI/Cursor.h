@@ -28,6 +28,10 @@ public:
 
     bool IsAnimating() const { return mAnimate; }
 
+    // Draws the current frame with its tip at the given position (UI space: pixels from bottom-left).
+    // Normally the cursor is a hardware cursor, so this is only for renders that don't include it (e.g. VR).
+    void Render(const Vector2& position);
+
 private:
     //
     // ASSET DATA

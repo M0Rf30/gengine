@@ -2,11 +2,13 @@
 
 #include "Tools.h"
 #include "Window.h"
+#include "XR.h"
 
 InputManager gInputManager;
 
 InputManager::~InputManager()
 {
+    delete[] mCurrKeyboardState;
     delete[] mPrevKeyboardState;
 }
 
@@ -15,11 +17,11 @@ void InputManager::Init()
     // Retrieve SDL keyboard state and number of keys.
     mKeyboardState = SDL_GetKeyboardState(&mNumKeys);
 
-    // Use returned keyboard state as our current keyboard state.
-    mCurrKeyboardState = mKeyboardState;
-
-    // Allocate previous keyboard state array.
+    // Allocate current and previous keyboard state arrays.
+    mCurrKeyboardState = new uint8_t[mNumKeys];
     mPrevKeyboardState = new uint8_t[mNumKeys];
+    SDL_memcpy(mCurrKeyboardState, mKeyboardState, mNumKeys);
+    SDL_memcpy(mPrevKeyboardState, mKeyboardState, mNumKeys);
 }
 
 void InputManager::Update()
@@ -31,11 +33,6 @@ void InputManager::Update()
         SDL_memcpy(mPrevKeyboardState, mCurrKeyboardState, mNumKeys);
     }
 
-    // Point current keyboard state to either prev state or new state.
-    // If the tool is eating inputs, we just "reuse" prev keyboard state until the tool is done.
-    // Again, this just stops the game from using inputs meant for the tool.
-    mCurrKeyboardState = (Tools::EatingKeyboardInputs() ? mPrevKeyboardState : mKeyboardState);
-
     // Copy previous mouse state each frame.
     mPrevMouseButtonState = mMouseButtonState;
 
@@ -46,6 +43,29 @@ void InputManager::Update()
     // Marks switch from "last frame values" to "current frame values".
     SDL_PumpEvents();
 
+    // VR controllers, if any, act as mouse and keyboard.
+    const XR::Input& xrInput = XR::GetInput();
+
+    // Current keyboard state is either the new state or the prev state.
+    // If the tool is eating inputs, we just "reuse" prev keyboard state until the tool is done.
+    // Again, this just stops the game from using inputs meant for the tool.
+    if(Tools::EatingKeyboardInputs())
+    {
+        SDL_memcpy(mCurrKeyboardState, mPrevKeyboardState, mNumKeys);
+    }
+    else
+    {
+        SDL_memcpy(mCurrKeyboardState, mKeyboardState, mNumKeys);
+
+        // Thumbstick moves/turns the camera like WASD; menu button is escape.
+        const float kStickThreshold = 0.5f;
+        mCurrKeyboardState[SDL_SCANCODE_W] |= (xrInput.move.y > kStickThreshold);
+        mCurrKeyboardState[SDL_SCANCODE_S] |= (xrInput.move.y < -kStickThreshold);
+        mCurrKeyboardState[SDL_SCANCODE_D] |= (xrInput.move.x > kStickThreshold);
+        mCurrKeyboardState[SDL_SCANCODE_A] |= (xrInput.move.x < -kStickThreshold);
+        mCurrKeyboardState[SDL_SCANCODE_ESCAPE] |= xrInput.menu;
+    }
+
     // Update mouse state. This differs base on whether a tool is using mouse inputs.
     if(!Tools::EatingMouseInputs())
     {
@@ -54,6 +74,8 @@ void InputManager::Update()
         int mouseX = 0;
         int mouseY = 0;
         mMouseButtonState = SDL_GetMouseState(&mouseX, &mouseY);
+        if(xrInput.primary) { mMouseButtonState |= SDL_BUTTON(SDL_BUTTON_LEFT); }
+        if(xrInput.secondary) { mMouseButtonState |= SDL_BUTTON(SDL_BUTTON_RIGHT); }
 
         // When mouse-locked, we only track deltas.
         if(mMouseLocked)
@@ -73,6 +95,13 @@ void InputManager::Update()
             // INVERT the mouse Y.
             // SDL returns mouse coords from top-left, but we want it from bottom-left.
             mouseY = Window::GetHeight() - mouseY;
+
+            // When a VR controller points at the UI panel, that's the mouse position. The panel matches the window's size.
+            if(xrInput.pointerOnPanel)
+            {
+                mouseX = static_cast<int>(xrInput.pointerPanelPosition.x * Window::GetWidth());
+                mouseY = static_cast<int>(xrInput.pointerPanelPosition.y * Window::GetHeight());
+            }
 
             // Calculate delta from last mouse position.
             int deltaX = static_cast<int>(mouseX - mMousePosition.x);

@@ -21,6 +21,7 @@ public:
     void UseCustomCursor(Cursor* cursor, int priority = 0);
 
     bool IsUsingWaitCursor() const { return mActiveCursor == mWaitCursor; }
+    Cursor* GetActiveCursor() const { return mActiveCursor; }
 
 private:
     // The cursor that is active and rendering.

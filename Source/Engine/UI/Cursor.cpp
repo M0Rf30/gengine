@@ -8,6 +8,8 @@
 #include "AssetManager.h"
 #include "GKPrefs.h"
 #include "IniReader.h"
+#include "Material.h"
+#include "Mesh.h"
 #include "Platform.h"
 #include "ReportManager.h"
 #include "StringUtil.h"
@@ -279,6 +281,44 @@ void Cursor::CreateCursorFrames(float scaleFactor)
 
     // Save the used scale factor.
     mScaleFactor = scaleFactor;
+}
+
+extern Mesh* uiQuad;
+
+void Cursor::Render(const Vector2& position)
+{
+    static Material material;
+    material.SetDiffuseTexture(mTexture);
+
+    // Draw at the same size as the hardware cursor.
+    float scale = Math::Max(mScaleFactor, 1.0f);
+    float frameWidth = static_cast<float>(mTexture->GetWidth() / mFrameCount);
+    float frameHeight = static_cast<float>(mTexture->GetHeight());
+
+    // The hotspot is in unscaled pixels from the top-left, but UI space is from the bottom-left.
+    Vector3 bottomLeft(position.x - mHotspot.x * scale, position.y - (frameHeight - mHotspot.y) * scale, 0.0f);
+    Matrix4 transform = Matrix4::MakeTranslate(bottomLeft) * Matrix4::MakeScale(Vector3(frameWidth * scale, frameHeight * scale, 1.0f));
+
+    // Frames are laid out horizontally in the texture: select this frame's slice.
+    int frameIndex = static_cast<int>(mFrameIndex) % mFrameCount;
+    float u0 = static_cast<float>(frameIndex) / mFrameCount;
+    float u1 = static_cast<float>(frameIndex + 1) / mFrameCount;
+    float frameUVs[] = {
+        u0, 0.0f,   // upper-left
+        u1, 0.0f,   // upper-right
+        u1, 1.0f,   // lower-right
+        u0, 1.0f    // lower-left
+    };
+    float defaultUVs[] = {
+        0.0f, 0.0f,
+        1.0f, 0.0f,
+        1.0f, 1.0f,
+        0.0f, 1.0f
+    };
+    uiQuad->GetSubmesh(0)->SetUV1s(frameUVs);
+    material.Activate(transform);
+    uiQuad->Render();
+    uiQuad->GetSubmesh(0)->SetUV1s(defaultUVs);
 }
 
 void Cursor::FreeCursorFrames()

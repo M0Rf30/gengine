@@ -69,7 +69,8 @@ private:
 
     // A byte array where each byte indicates if a key is up or down.
     // Current and previous states, so we can check for up or down moments.
-    const uint8_t* mCurrKeyboardState = nullptr;
+    // The current state is a copy of SDL's, so other inputs (e.g. VR controllers) can be mapped to keys.
+    uint8_t* mCurrKeyboardState = nullptr;
     uint8_t* mPrevKeyboardState = nullptr;
 
     // MOUSE

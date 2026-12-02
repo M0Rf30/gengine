@@ -25,6 +25,7 @@
 #include "Triangle.h"
 #include "VerbManager.h"
 #include "UICanvas.h"
+#include "XR.h"
 
 /*static*/ void GameCamera::SetCameraGlideEnabled(bool enabled)
 {
@@ -151,6 +152,13 @@ GKObject* GameCamera::RaycastIntoScene(bool interactiveOnly)
 
 Ray GameCamera::GetSceneRayAtMousePos()
 {
+    // With a VR controller, point at the scene directly with its ray.
+    Ray pointerRay;
+    if(XR::GetPointerRay(pointerRay))
+    {
+        return pointerRay;
+    }
+
     // Get mouse position, in screen space.
     Vector2 mousePos = gInputManager.GetMousePosition();
 
@@ -537,7 +545,8 @@ void GameCamera::SceneUpdateMovement(float deltaTime)
             mClickStartPos = mousePosition;
             mStartedClickForMouseLock = true;
         }
-        else if(mStartedClickForMouseLock && (mClickStartPos - mousePosition).GetLengthSq() > 5 * 5)
+        // NOTE: not for VR controller clicks: hand jitter would turn most clicks into drags (and the thumbstick moves the camera instead).
+        else if(mStartedClickForMouseLock && !XR::GetInput().primary && (mClickStartPos - mousePosition).GetLengthSq() > 5 * 5)
         {
             // Moved the mouse far enough, so enable mouse lock.
             mUsedMouseInputsForMouseLock = true;
